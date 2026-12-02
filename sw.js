@@ -1,4 +1,4 @@
-const CACHE_NAME = 'keuangan-pwa-v1';
+const CACHE_NAME = 'keuangan-pwa-v3';
 const ASSETS = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', (e) => {
