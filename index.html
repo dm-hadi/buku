@@ -179,12 +179,12 @@
 
     .period-switch {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(3, 1fr);
       background: #e2e8f0;
       padding: 4px;
       border-radius: 12px;
       width: 100%;
-      max-width: 380px;
+      max-width: 450px;
     }
 
     .period-btn {
@@ -1000,7 +1000,6 @@
         grid-template-columns: repeat(3, 1fr);
       }
     }
-    
   </style>
 </head>
 <body>
@@ -1041,7 +1040,7 @@
     <div class="header-inner">
       <div class="header-title">
         <h1>Keuangan Toko</h1>
-        <p id="subtitlePeriod">Rekap Harian &amp; Bulanan</p>
+        <p id="subtitlePeriod">Rekap Harian, Bulanan &amp; Tahunan</p>
       </div>
       <div class="header-controls">
         <input type="date" id="filterDate" class="date-filter" aria-label="Filter Tanggal Laporan">
@@ -1070,15 +1069,29 @@
     <section id="view-dashboard">
       <div class="dashboard-stack">
 
-        <!-- Toolbar Pilihan Periode & Tombol Download PDF -->
+        <!-- Toolbar Pilihan Periode, Filter Tahun & Tombol Download PDF -->
         <div class="dashboard-toolbar">
-          <div class="period-switch">
-            <button type="button" id="btnModeDaily" class="period-btn active" onclick="setDashboardMode('daily')">
-              Ringkasan Harian
-            </button>
-            <button type="button" id="btnModeMonthly" class="period-btn" onclick="setDashboardMode('monthly')">
-              Ringkasan Bulanan
-            </button>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; width:100%; max-width:560px;">
+            <div class="period-switch" style="flex:1; min-width:250px;">
+              <button type="button" id="btnModeDaily" class="period-btn active" onclick="setDashboardMode('daily')">
+                Harian
+              </button>
+              <button type="button" id="btnModeMonthly" class="period-btn" onclick="setDashboardMode('monthly')">
+                Bulanan
+              </button>
+              <button type="button" id="btnModeYearly" class="period-btn" onclick="setDashboardMode('yearly')">
+                Tahunan
+              </button>
+            </div>
+
+            <!-- Dropdown Filter Tahun (Muncul otomatis saat tab Tahunan dipilih) -->
+            <select
+              id="filterYear"
+              class="form-control hidden"
+              onchange="onYearFilterChange()"
+              aria-label="Pilih Tahun Rekap"
+              style="width:auto; min-width:105px; min-height:40px; padding:6px 12px; font-weight:700; color:var(--primary); border-color:var(--primary); background:#ffffff;"
+            ></select>
           </div>
 
           <button type="button" id="btnDownloadPdf" class="btn-download-pdf" onclick="downloadLaporanPdf()">
@@ -1522,6 +1535,25 @@
 
     const formatRp = (num) => 'Rp ' + Number(num || 0).toLocaleString('id-ID');
 
+    function getAutoTimestamp() {
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+    }
+
+    function formatWaktuInput(raw) {
+      if (!raw) return '';
+      const str = String(raw).trim();
+      if (str.includes('T') && (str.endsWith('Z') || str.includes('+'))) {
+        const d = new Date(str);
+        if (!isNaN(d.getTime())) {
+          const pad = (n) => String(n).padStart(2, '0');
+          return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+        }
+      }
+      return str;
+    }
+
     function showToast(msg) {
       const t = document.getElementById('toast');
       t.textContent = msg;
@@ -1700,26 +1732,96 @@
     // ==========================================
     // 4. DASHBOARD & DOWNLOAD LAPORAN PDF OTOMATIS
     // ==========================================
+    function initYearFilter() {
+      const yearSelect = document.getElementById('filterYear');
+      if (!yearSelect) return;
+      const currentYear = new Date().getFullYear();
+      yearSelect.innerHTML = '';
+      for (let y = currentYear + 1; y >= 2024; y--) {
+        const opt = document.createElement('option');
+        opt.value = String(y);
+        opt.textContent = `Tahun ${y}`;
+        if (y === currentYear) opt.selected = true;
+        yearSelect.appendChild(opt);
+      }
+    }
+
+    function onYearFilterChange() {
+      const selectedYear = document.getElementById('filterYear').value;
+      const filterDateEl = document.getElementById('filterDate');
+      const currentVal = filterDateEl.value || getTodayWIB();
+      let candidate = selectedYear + currentVal.slice(4);
+
+      // Antisipasi tanggal 29 Februari saat berpindah ke tahun bukan kabisat
+      const testDate = new Date(candidate + 'T00:00:00');
+      if (isNaN(testDate.getTime()) || testDate.toISOString().slice(0, 10) !== candidate) {
+        candidate = `${selectedYear}-01-01`;
+      }
+
+      filterDateEl.value = candidate;
+      loadDashboard(false);
+    }
+
     function setDashboardMode(mode) {
       currentMode = mode;
       document.getElementById('btnModeDaily').classList.toggle('active', mode === 'daily');
       document.getElementById('btnModeMonthly').classList.toggle('active', mode === 'monthly');
-      document.getElementById('btnDownloadPdfText').textContent =
-        mode === 'daily' ? 'Download PDF Harian' : 'Download PDF Bulanan';
+      document.getElementById('btnModeYearly').classList.toggle('active', mode === 'yearly');
+
+      const yearSelect = document.getElementById('filterYear');
+      if (yearSelect) {
+        if (mode === 'yearly') {
+          const activeDate = document.getElementById('filterDate').value || getTodayWIB();
+          yearSelect.value = activeDate.slice(0, 4);
+          yearSelect.classList.remove('hidden');
+        } else {
+          yearSelect.classList.add('hidden');
+        }
+      }
+
+      const pdfLabels = {
+        daily: 'Download PDF Harian',
+        monthly: 'Download PDF Bulanan',
+        yearly: 'Download PDF Tahunan'
+      };
+      document.getElementById('btnDownloadPdfText').textContent = pdfLabels[mode] || 'Download PDF';
       renderDashboardSummary();
     }
 
     function renderDashboardSummary() {
       if (!dashboardData) return;
 
-      const stats = currentMode === 'daily' ? dashboardData.daily : dashboardData.monthly;
+      const emptyStats = {
+        labaBersih: 0,
+        totalProfit: 0,
+        totalPengeluaran: 0,
+        penghasilanAkhir: 0,
+        totalModal: 0,
+        channelBreakdown: {}
+      };
+
+      const yearStr = dashboardData.year || (dashboardData.date ? dashboardData.date.slice(0, 4) : '');
+      const stats = currentMode === 'daily'
+        ? dashboardData.daily
+        : currentMode === 'monthly'
+          ? dashboardData.monthly
+          : (dashboardData.yearly || emptyStats);
+
       const periodLabel = currentMode === 'daily'
         ? `Harian (${dashboardData.date})`
-        : `Bulanan (${dashboardData.month})`;
+        : currentMode === 'monthly'
+          ? `Bulanan (${dashboardData.month})`
+          : `Tahunan (${yearStr})`;
+
+      const modeTitle = currentMode === 'daily'
+        ? 'Harian'
+        : currentMode === 'monthly'
+          ? 'Bulanan'
+          : 'Tahunan';
 
       document.getElementById('heroLabel').textContent = `Laba Bersih ${periodLabel}`;
       document.getElementById('channelSectionTitle').textContent =
-        `Profit & Omzet per Channel (${currentMode === 'daily' ? 'Harian' : 'Bulanan'})`;
+        `Profit & Omzet per Channel (${modeTitle})`;
 
       document.getElementById('valLabaBersih').textContent = formatRp(stats.labaBersih);
       document.getElementById('valTotalProfit').textContent = '+ ' + formatRp(stats.totalProfit);
@@ -1729,7 +1831,7 @@
 
       const chContainer = document.getElementById('channelList');
       chContainer.innerHTML = '';
-      Object.entries(stats.channelBreakdown).forEach(([ch, val]) => {
+      Object.entries(stats.channelBreakdown || {}).forEach(([ch, val]) => {
         chContainer.innerHTML += `
           <div class="ch-item ch-${ch}">
             <div class="ch-item-top">
@@ -1924,26 +2026,7 @@
     loadCatalogFromCache();
     processSyncQueue();
     loadDashboard();
-
-    function getAutoTimestamp() {
-      const now = new Date();
-      const pad = (n) => String(n).padStart(2, '0');
-      return `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-    }
-
-    function formatWaktuInput(raw) {
-      if (!raw) return '';
-      const str = String(raw).trim();
-      if (str.includes('T') && (str.endsWith('Z') || str.includes('+'))) {
-        const d = new Date(str);
-        if (!isNaN(d.getTime())) {
-          const pad = (n) => String(n).padStart(2, '0');
-          return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-        }
-      }
-      return str;
-    }
-
+    initYearFilter();
   </script>
 </body>
 </html>
