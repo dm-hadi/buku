@@ -1436,6 +1436,7 @@
     // 2. ANTREAN SIMPAN INSTAN (BACKGROUND QUEUE)
     // ==========================================
     let memoryQueue = [];
+    let lastSyncError = '';
 
     function getSyncQueue() {
       try {
@@ -1454,25 +1455,52 @@
       updateSyncBadge();
     }
 
+    function clearStuckQueue() {
+      if (confirm('Hapus antrean yang gagal terkirim dan reset?')) {
+        lastSyncError = '';
+        saveSyncQueue([]);
+        showToast('Antrean dibersihkan.');
+      }
+    }
+
     function updateSyncBadge() {
       let badge = document.getElementById('syncStatusPill');
       if (!badge) {
         badge = document.createElement('div');
         badge.id = 'syncStatusPill';
-        badge.style.cssText = 'position:fixed;bottom:74px;right:14px;background:#0f172a;color:#ccfbf1;font-size:11px;font-weight:600;padding:6px 12px;border-radius:20px;box-shadow:0 4px 12px rgba(0,0,0,0.18);z-index:45;display:none;align-items:center;gap:6px;';
+        badge.style.cssText = 'position:fixed;bottom:74px;right:14px;background:#0f172a;color:#ccfbf1;font-size:11px;font-weight:600;padding:8px 14px;border-radius:20px;box-shadow:0 4px 12px rgba(0,0,0,0.25);z-index:45;display:none;align-items:center;gap:8px;cursor:pointer;max-width:90vw;';
+        badge.title = 'Klik untuk kirim ulang atau bersihkan antrean macet';
+        badge.addEventListener('click', () => {
+          if (lastSyncError) {
+            alert('Detail Error Upload:\n' + lastSyncError + '\n\nPastikan sudah Deploy -> Manage deployments -> Edit -> New version.');
+            clearStuckQueue();
+          } else {
+            processSyncQueue();
+          }
+        });
         document.body.appendChild(badge);
       }
 
       const count = getSyncQueue().length;
       if (count > 0) {
         badge.style.display = 'flex';
-        badge.innerHTML = `<span style="width:7px;height:7px;border-radius:50%;background:#14b8a6;display:inline-block;"></span> Menyimpan (${count})...`;
+        if (lastSyncError) {
+          badge.style.background = '#be123c';
+          badge.style.color = '#ffffff';
+          badge.innerHTML = `<span>Gagal (${count}): ${lastSyncError.slice(0, 40)}... [Klik]</span>`;
+        } else {
+          badge.style.background = '#0f172a';
+          badge.style.color = '#ccfbf1';
+          badge.innerHTML = `<span style="width:7px;height:7px;border-radius:50%;background:#14b8a6;display:inline-block;"></span> Mengirim ke Sheets (${count})...`;
+        }
       } else {
+        lastSyncError = '';
         badge.style.display = 'none';
       }
     }
 
     function enqueueData(payload) {
+      lastSyncError = '';
       const queue = getSyncQueue();
       queue.push({
         queueId: Date.now() + '-' + Math.random().toString(36).slice(2, 6),
@@ -1488,6 +1516,7 @@
       if (queue.length === 0) return;
 
       isSyncing = true;
+      lastSyncError = '';
       updateSyncBadge();
 
       while (getSyncQueue().length > 0) {
@@ -1502,23 +1531,31 @@
             body: JSON.stringify(currentItem.payload)
           });
 
-          const result = await res.json();
+          const rawText = await res.text();
+          let result;
+          try {
+            result = JSON.parse(rawText);
+          } catch (parseErr) {
+            throw new Error('Respon server bukan JSON (cek versi deployment Apps Script)');
+          }
 
           if (result.status === 'success') {
             const updated = getSyncQueue();
             updated.shift();
             saveSyncQueue(updated);
+            showToast(result.message || 'Berhasil masuk ke Google Sheets!');
           } else {
+            lastSyncError = result.message || 'Server menolak data';
             isSyncing = false;
             updateSyncBadge();
-            showToast('Gagal masuk Sheets: ' + (result.message || 'Cek Apps Script'));
+            showToast('Gagal: ' + lastSyncError);
             return;
           }
         } catch (err) {
+          lastSyncError = err.message || 'Gagal terhubung ke Apps Script';
           isSyncing = false;
           updateSyncBadge();
-          showToast('Koneksi gagal, akan mencoba ulang otomatis...');
-          setTimeout(processSyncQueue, 5000);
+          showToast('Gagal upload: ' + lastSyncError);
           return;
         }
       }
@@ -1737,7 +1774,7 @@
       hitungProfitPesanan();
       document.getElementById('itemNama').focus();
 
-      showToast('Tersimpan! Silakan input pesanan berikutnya.');
+      showToast('Mengirim pesanan ke Google Sheets...');
     }
 
     // ==========================================
