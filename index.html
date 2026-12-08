@@ -1495,19 +1495,30 @@
         const currentItem = currentQueue[0];
 
         try {
-          await fetch(API_URL, {
+          const res = await fetch(API_URL, {
             method: 'POST',
-            mode: 'no-cors',
-            headers: { 'Content-Type': 'application/json' },
+            redirect: 'follow',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify(currentItem.payload)
           });
 
-          const updated = getSyncQueue();
-          updated.shift();
-          saveSyncQueue(updated);
+          const result = await res.json();
+
+          if (result.status === 'success') {
+            const updated = getSyncQueue();
+            updated.shift();
+            saveSyncQueue(updated);
+          } else {
+            isSyncing = false;
+            updateSyncBadge();
+            showToast('Gagal masuk Sheets: ' + (result.message || 'Cek Apps Script'));
+            return;
+          }
         } catch (err) {
           isSyncing = false;
-          setTimeout(processSyncQueue, 4000);
+          updateSyncBadge();
+          showToast('Koneksi gagal, akan mencoba ulang otomatis...');
+          setTimeout(processSyncQueue, 5000);
           return;
         }
       }
